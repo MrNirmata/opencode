@@ -226,6 +226,44 @@ describe("pty create defaults", () => {
   )
 })
 
+const loginShell = process.platform === "win32" ? undefined : Bun.which("bash")
+
+describe("pty login args", () => {
+  ptyTest("prepends -l before custom args so bash runs as a login shell", () =>
+    Effect.gen(function* () {
+      if (!loginShell) return
+      const script =
+        'if shopt -q login_shell && [ "$0" != "-l" ]; then printf "LOGIN_OK\\n"; else printf "LOGIN_FAIL:%s\\n" "$0"; fi; exec cat'
+      const info = yield* createPty(loginShell, ["-c", script])
+      expect(info.args).toEqual(["-l", "-c", script])
+
+      const attached = yield* attachCollecting(info.id)
+      const output = yield* waitForOutput(attached.output, "LOGIN_")
+      expect(output).toContain("LOGIN_OK")
+      expect(output).not.toContain("LOGIN_FAIL")
+    }),
+  )
+
+  ptyTest("does not duplicate an explicit -l or --login flag", () =>
+    Effect.gen(function* () {
+      if (!loginShell) return
+      const dashed = yield* createPty(loginShell, ["-l", "-c", "exec cat"])
+      expect(dashed.args).toEqual(["-l", "-c", "exec cat"])
+
+      const named = yield* createPty(loginShell, ["--login", "-c", "exec cat"])
+      expect(named.args).toEqual(["--login", "-c", "exec cat"])
+    }),
+  )
+
+  ptyTest("leaves args unchanged for non-login commands", () =>
+    Effect.gen(function* () {
+      const info = yield* createPty("cat", ["-u"])
+      expect(ShellSelect.login("cat")).toBe(false)
+      expect(info.args).toEqual(["-u"])
+    }),
+  )
+})
+
 const sandboxIt = testEffect(
   AppNodeBuilder.build(LayerNode.group([Pty.node, Bus.node]), [
     Location.node.replace(locationLayer),

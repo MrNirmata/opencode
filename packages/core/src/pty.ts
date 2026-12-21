@@ -179,7 +179,7 @@ const layer = Layer.effect(
         return yield* new UnavailableError({ message: "PTY sessions are not available for this location" })
       const id = ID.ascending()
       const command = input.command || (yield* shell.resolve({ priority: "config" }))
-      const args = ShellSelect.login(command) ? [...(input.args ?? []), "-l"] : [...(input.args ?? [])]
+      const args = loginArgs(command, input.args)
       const cwd = input.cwd || location.directory
       const env = {
         ...process.env,
@@ -322,3 +322,16 @@ export const node = makeLocationNode({
   layer,
   deps: [Bus.node, Environment.node, EnvironmentHost.node, Location.node, ShellSelect.node],
 })
+
+function loginArgs(command: string, input: readonly string[] | undefined) {
+  const args = [...(input ?? [])]
+  if (!ShellSelect.login(command) || hasLoginFlag(args)) return args
+  return ["-l", ...args]
+}
+
+function hasLoginFlag(args: string[]) {
+  // Only flags before -c, --, or a positional argument are parsed as shell options.
+  const end = args.findIndex((arg) => arg === "-c" || arg === "--" || arg === "-" || !arg.startsWith("-"))
+  const flags = end === -1 ? args : args.slice(0, end)
+  return flags.includes("-l") || flags.includes("--login")
+}
